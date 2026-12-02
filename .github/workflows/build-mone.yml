@@ -1,0 +1,96 @@
+# =====================================================================
+#  build-mone.yml  -  builds and checks the MONE plugin on GitHub
+#  Put it in your repo as:  .github/workflows/build-mone.yml
+#  (the MONE-plugin/MONE-plugin folder must also be in the repo, next to SDE2028-plugin and PCM60-plugin)
+#
+#  RESULT: open a finished run -> "Artifacts" at the bottom ->
+#          download MONE-VST3-Windows. Unzip it and copy the MONE.vst3
+#          folder into  C:\Program Files\Common Files\VST3
+#
+#  If you rename the plugin or the folder, change these three places:
+#    "MONE-plugin/MONE-plugin" (the folder), "MONE_VST3" (build target), "MONE.vst3" (file)
+#  Indentation matters in YAML: spaces only, never tabs.
+# =====================================================================
+name: Build MONE
+
+on:
+  push:
+    paths:                          # only run when MONE files change
+      - 'MONE-plugin/MONE-plugin/**'
+      - '.github/workflows/build-mone.yml'
+  workflow_dispatch:                # also lets you press "Run workflow"
+
+jobs:
+  # ---- Job 1: the engine tests (no JUCE): reverb time against Decay, delay times, pitch accuracy,
+  #      EQ, dynamics, routings, all 200 presets, stability, block-size independence, ... -------
+  engine-test:
+    name: Engine tests (double and single precision)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S MONE-plugin/MONE-plugin -B build-test -DMONE_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build-test --target core_test core_test_float core_test_lines8
+      - run: ./build-test/core_test -v
+      - run: ./build-test/core_test_float
+      - run: ./build-test/core_test_lines8
+
+  # ---- Job 2: build the plugin and run the free pluginval checker ---------------
+  plugin:
+    name: Plugin (${{ matrix.name }})
+    needs: engine-test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, pluginval: pluginval_Windows.zip, bin: pluginval.exe }
+          - { name: Linux,   os: ubuntu-latest,  pluginval: pluginval_Linux.zip,   bin: pluginval }
+          # macOS can be added back later:
+          # - { name: macOS, os: macos-latest, pluginval: pluginval_macOS.zip, bin: pluginval.app/Contents/MacOS/pluginval }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
+            libgl1-mesa-dev libcurl4-openssl-dev xvfb
+
+      - name: Configure
+        shell: bash
+        run: cmake -S MONE-plugin/MONE-plugin -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build the VST3
+        run: cmake --build build --config Release --target MONE_VST3 --parallel 4
+
+      - name: Get pluginval
+        shell: bash
+        run: |
+          curl -L -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/latest/download/${{ matrix.pluginval }}"
+          7z x -y pluginval.zip -opluginval_bin || unzip -o pluginval.zip -d pluginval_bin
+
+      - name: Validate with pluginval
+        shell: bash
+        run: |
+          VST3=$(find build -name "MONE.vst3" -maxdepth 6 | head -1)
+          echo "Validating $VST3"
+          BIN="./pluginval_bin/${{ matrix.bin }}"
+          chmod +x "$BIN" || true
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a "$BIN" --strictness-level 5 --skip-gui-tests --validate-in-process "$VST3"
+          else
+            "$BIN" --strictness-level 5 --validate-in-process "$VST3"
+          fi
+
+      - name: Collect the plugin
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp -R "$(find build -name 'MONE.vst3' -maxdepth 6 | head -1)" dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MONE-VST3-${{ matrix.name }}
+          path: dist
