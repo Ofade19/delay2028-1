@@ -1,0 +1,80 @@
+name: Build and validate
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  engine-test:
+    name: Engine test (no JUCE)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build-test -DSDE_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build-test --target core_test
+      - run: ./build-test/core_test
+
+  plugin:
+    name: Plugin (${{ matrix.name }})
+    needs: engine-test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, pluginval: pluginval_Windows.zip, bin: pluginval.exe }
+          - { name: macOS,   os: macos-latest,   pluginval: pluginval_macOS.zip,   bin: pluginval.app/Contents/MacOS/pluginval }
+          - { name: Linux,   os: ubuntu-latest,  pluginval: pluginval_Linux.zip,   bin: pluginval }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
+            libgl1-mesa-dev libcurl4-openssl-dev xvfb
+
+      - name: Configure
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          else
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          fi
+
+      - name: Build the VST3
+        run: cmake --build build --config Release --target SDE2028_VST3 --parallel 4
+
+      - name: Get pluginval
+        shell: bash
+        run: |
+          curl -L -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/latest/download/${{ matrix.pluginval }}"
+          7z x -y pluginval.zip -opluginval_bin || unzip -o pluginval.zip -d pluginval_bin
+
+      - name: Validate with pluginval
+        shell: bash
+        run: |
+          VST3=$(find build -name "SDE2028.vst3" -maxdepth 6 | head -1)
+          echo "Validating $VST3"
+          BIN="./pluginval_bin/${{ matrix.bin }}"
+          chmod +x "$BIN" || true
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a "$BIN" --strictness-level 5 --skip-gui-tests --validate-in-process "$VST3"
+          else
+            "$BIN" --strictness-level 5 --validate-in-process "$VST3"
+          fi
+
+      - name: Collect the plugin
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp -R "$(find build -name 'SDE2028.vst3' -maxdepth 6 | head -1)" dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SDE2028-VST3-${{ matrix.name }}
+          path: dist
