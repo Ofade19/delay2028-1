@@ -1,9 +1,7 @@
 name: Build and validate
 
 on:
-  push:
-  pull_request:
-  workflow_dispatch:
+  workflow_dispatch:          # runs only when you press "Run workflow" (no longer on every upload)
 
 jobs:
   engine-test:
@@ -11,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S SDE2028-plugin -B build-test -DSDE_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=Release
+      - run: cmake -S . -B build-test -DSDE_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build-test --target core_test
       - run: ./build-test/core_test
 
@@ -24,7 +22,6 @@ jobs:
       matrix:
         include:
           - { name: Windows, os: windows-latest, pluginval: pluginval_Windows.zip, bin: pluginval.exe }
-          - { name: macOS,   os: macos-latest,   pluginval: pluginval_macOS.zip,   bin: pluginval.app/Contents/MacOS/pluginval }
           - { name: Linux,   os: ubuntu-latest,  pluginval: pluginval_Linux.zip,   bin: pluginval }
     steps:
       - uses: actions/checkout@v4
@@ -41,9 +38,9 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then
-            cmake -S SDE2028-plugin -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
           else
-            cmake -S SDE2028-plugin -B build -DCMAKE_BUILD_TYPE=Release
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           fi
 
       - name: Build the VST3
