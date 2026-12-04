@@ -1,0 +1,117 @@
+# =====================================================================
+#  build-rmsamx1600.yml  -  builds and checks the RMS AMX1600 plugin on GitHub
+#  Put it in your repo as:  .github/workflows/build-rmsamx1600.yml
+#  (the RMSAMX1600-plugin folder must also be in the repo, next to the other plugin folders.
+#   When you unzip, drag the INNER folder, the one that holds CMakeLists.txt. This file also
+#   finds it if there is one extra folder level.)
+#
+#  RESULT: open a finished run -> "Artifacts" at the bottom ->
+#          download RMSAMX1600-VST3-Windows. Unzip it and copy the RMSAMX1600_v1.vst3 (the name carries the build tag)
+#          folder into  C:\Program Files\Common Files\VST3
+#  Indentation matters in YAML: spaces only, never tabs.
+# =====================================================================
+name: Build RMS AMX1600
+
+on:
+  push:
+    paths:
+      - 'RMSAMX1600-plugin/**'
+      - '.github/workflows/build-rmsamx1600.yml'
+  workflow_dispatch:
+
+jobs:
+  engine-test:
+    name: Engine tests (double and single precision)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find the project folder
+        id: proj
+        run: |
+          FOUND=$(grep -rl --include=CMakeLists.txt 'project(RMSAMX1600' . || true)
+          echo "Found: $FOUND"
+          N=$(echo "$FOUND" | grep -c . || true)
+          if [ "$N" != "1" ]; then
+            echo "::error::Expected exactly ONE RMS AMX1600 project folder in the repo, found $N. Delete the old copy. Found: $FOUND"
+            exit 1
+          fi
+          D=$(dirname "$FOUND")
+          echo "Project folder: $D"
+          echo "dir=$D" >> "$GITHUB_OUTPUT"
+      - run: cmake -S "${{ steps.proj.outputs.dir }}" -B build-test -DRM_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build-test --target core_test core_test_float
+      - run: ./build-test/core_test -v
+      - run: ./build-test/core_test_float
+
+  plugin:
+    name: Plugin (${{ matrix.name }})
+    needs: engine-test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, pluginval: pluginval_Windows.zip, bin: pluginval.exe }
+          - { name: Linux,   os: ubuntu-latest,  pluginval: pluginval_Linux.zip,   bin: pluginval }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the project folder
+        id: proj
+        shell: bash
+        run: |
+          FOUND=$(grep -rl --include=CMakeLists.txt 'project(RMSAMX1600' . || true)
+          echo "Found: $FOUND"
+          N=$(echo "$FOUND" | grep -c . || true)
+          if [ "$N" != "1" ]; then
+            echo "::error::Expected exactly ONE RMS AMX1600 project folder in the repo, found $N. Delete the old copy. Found: $FOUND"
+            exit 1
+          fi
+          D=$(dirname "$FOUND")
+          echo "Project folder: $D"
+          echo "dir=$D" >> "$GITHUB_OUTPUT"
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
+            libgl1-mesa-dev libcurl4-openssl-dev xvfb
+
+      - name: Configure
+        shell: bash
+        run: cmake -S "${{ steps.proj.outputs.dir }}" -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build the VST3
+        run: cmake --build build --config Release --target RMSAMX1600_VST3 --parallel 4
+
+      - name: Get pluginval
+        shell: bash
+        run: |
+          curl -L -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/latest/download/${{ matrix.pluginval }}"
+          7z x -y pluginval.zip -opluginval_bin || unzip -o pluginval.zip -d pluginval_bin
+
+      - name: Validate with pluginval
+        shell: bash
+        run: |
+          VST3=$(find build -name "RMSAMX1600*.vst3" -maxdepth 6 | head -1)
+          echo "Validating $VST3"
+          BIN="./pluginval_bin/${{ matrix.bin }}"
+          chmod +x "$BIN" || true
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a "$BIN" --strictness-level 5 --skip-gui-tests --validate-in-process "$VST3"
+          else
+            "$BIN" --strictness-level 5 --validate-in-process "$VST3"
+          fi
+
+      - name: Collect the plugin
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp -R "$(find build -name 'RMSAMX1600*.vst3' -maxdepth 6 | head -1)" dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RMSAMX1600-VST3-${{ matrix.name }}-run${{ github.run_number }}
+          path: dist
