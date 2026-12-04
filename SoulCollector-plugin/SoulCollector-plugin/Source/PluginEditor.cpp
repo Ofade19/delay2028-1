@@ -411,6 +411,11 @@ void SoulPanel::paint (juce::Graphics& g)
     g.drawText ("DRY", 397 - 70 - 2, 408, 36, 14, juce::Justification::centred);
     g.drawText ("DELAYS", 397 + 70 - 36, 408, 44, 14, juce::Justification::centred);
 
+    g.setColour (kBoneDim);  g.setFont (sans (11.0f));
+#ifdef SC_BUILD_TAG
+    g.drawText ("BUILD " SC_BUILD_TAG, W - 140, H - 20, 118, 14, juce::Justification::centredRight);
+#endif
+
     // bottom strip
     g.setColour (juce::Colours::black.withAlpha (0.35f));  g.fillRoundedRectangle (24.0f, 462.0f, W - 48.0f, 100.0f, 8.0f);
     g.setColour (kBone);  g.setFont (sans (14.0f));

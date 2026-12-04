@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.22)
 project(SOULCOLLECTOR VERSION 1.0.0 LANGUAGES C CXX)
 
+# ---- CHANGE THIS for each new build (file name, Audacity list name, and the tag on the panel) ----
+set(SC_TAG "v2")
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
@@ -37,8 +40,8 @@ if(SC_BUILD_PLUGIN)
 
     juce_add_plugin(SoulCollector
         COMPANY_NAME "MIASS"
-        PLUGIN_NAME "Soul Collector"
-        PRODUCT_NAME "SoulCollector"
+        PLUGIN_NAME "Soul Collector ${SC_TAG}"
+        PRODUCT_NAME "SoulCollector_${SC_TAG}"
         BUNDLE_ID com.miass.soulcollector
         PLUGIN_MANUFACTURER_CODE Miss
         PLUGIN_CODE Soul
@@ -61,6 +64,7 @@ if(SC_BUILD_PLUGIN)
         Source/dsp/SoulCore.h)
 
     target_compile_definitions(SoulCollector PUBLIC
+        SC_BUILD_TAG="${SC_TAG}"
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0)
