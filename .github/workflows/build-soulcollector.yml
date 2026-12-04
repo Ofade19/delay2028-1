@@ -6,7 +6,7 @@
 #   finds it if there is one extra folder level.)
 #
 #  RESULT: open a finished run -> "Artifacts" at the bottom ->
-#          download SoulCollector-VST3-Windows. Unzip it and copy the SoulCollector.vst3
+#          download SoulCollector-VST3-Windows. Unzip it and copy the SoulCollector_v2.vst3 (the name carries the build tag)
 #          folder into  C:\Program Files\Common Files\VST3
 #  Indentation matters in YAML: spaces only, never tabs.
 # =====================================================================
@@ -81,7 +81,7 @@ jobs:
       - name: Validate with pluginval
         shell: bash
         run: |
-          VST3=$(find build -name "SoulCollector.vst3" -maxdepth 6 | head -1)
+          VST3=$(find build -name "SoulCollector*.vst3" -maxdepth 6 | head -1)
           echo "Validating $VST3"
           BIN="./pluginval_bin/${{ matrix.bin }}"
           chmod +x "$BIN" || true
@@ -95,9 +95,9 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          cp -R "$(find build -name 'SoulCollector.vst3' -maxdepth 6 | head -1)" dist/
+          cp -R "$(find build -name 'SoulCollector*.vst3' -maxdepth 6 | head -1)" dist/
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SoulCollector-VST3-${{ matrix.name }}
+          name: SoulCollector-VST3-${{ matrix.name }}-run${{ github.run_number }}
           path: dist
