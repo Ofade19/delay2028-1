@@ -5,7 +5,7 @@
 #   the one that holds CMakeLists.txt. This file also finds it if there is one extra folder level.)
 #
 #  RESULT: open a finished run -> "Artifacts" at the bottom ->
-#          download RoomAnalyzer-Windows-run<N>. Unzip it and run RoomAnalyzer_v1.exe
+#          download RoomAnalyzer-Windows-run<N>. Unzip it and run RoomAnalyzer_v3.exe
 #          (RoomAnalyzer-RaspberryPi-run<N> is the same program for a Raspberry Pi 4/5, 64-bit.)
 #  Indentation matters in YAML: spaces only, never tabs.
 # =====================================================================
@@ -83,7 +83,15 @@ jobs:
         run: cmake -S "${{ steps.proj.outputs.dir }}" -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Build the app
-        run: cmake --build build --config Release --target RoomAnalyzer --parallel 4
+        shell: bash
+        run: cmake --build build --config Release --target RoomAnalyzer --parallel 4 2>&1 | tee build.log
+
+      - name: Show the compiler errors (only if the build failed)
+        if: failure()
+        shell: bash
+        run: |
+          echo "---- the error lines of the build ----"
+          grep -n -E "error[ :C]|Error C|fatal error|undefined reference|LNK[0-9]+" build.log | head -30 | while IFS= read -r l; do echo "::error::${l:0:900}"; done || true
 
       - name: Collect the app
         shell: bash
